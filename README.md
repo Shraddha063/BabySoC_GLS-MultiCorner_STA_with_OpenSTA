@@ -65,6 +65,79 @@ This is a comparison of the recorded signal values at the selected checkpoint, n
 
 *Figure 3. Original RTL waveform screenshot showing the checkpoint observation (`Screenshot 2026-12-14 130112(1).webp`).*
 
+### 3.4 Yosys synthesis
+
+The VSDBabySoC design was synthesized using Yosys with the Sky130 HD typical-corner Liberty library.
+
+The synthesis script used for the design is `src/script/yosys.ys`.
+
+Run the synthesis script from the BabySoC project root:
+
+```bash
+cd ~/VSDBabySoC
+yosys -s src/script/yosys.ys
+```
+
+The synthesis flow reads the RTL and required technology libraries, performs synthesis and generates the gate-level netlist used for post-synthesis simulation.
+
+**Note:** The complete original synthesis environment, RTL source files, technology libraries and generated netlist are not included in this results-only repository.
+
+### 3.5 Post-synthesis GLS compilation and simulation
+
+Icarus Verilog was used to compile and run the post-synthesis simulation.
+
+The functional gate-level simulation was compiled using:
+
+```bash
+iverilog -g2012 -DFUNCTIONAL -DPOST_SYNTH_SIM \
+-o post_synth_sim.out \
+src/module/testbench.v
+```
+
+Run the compiled simulation:
+
+```bash
+vvp post_synth_sim.out
+```
+
+The resulting waveform was inspected using GTKWave:
+
+```bash
+gtkwave post_synth_sim.vcd
+```
+
+`-DFUNCTIONAL` selects functional cell models. This simulation is not a timing-annotated SDF simulation.
+
+### 3.6 VCD checkpoint extraction
+
+The assigned GLS checkpoint was 22.43 µs.
+
+The VCD checkpoint extraction script was used to inspect the signal values at the target timestamp.
+
+The target time in a VCD file with 1 ps timescale is:
+
+```python
+target_time = 22_430_000
+```
+
+The expected signal observations at the checkpoint were:
+
+```text
+RV_TO_DAC = 1100110100
+OUT_real  = 1
+OUT_logic = 1
+```
+
+The same signal values were observed in the pre-synthesis and post-synthesis simulation at the selected checkpoint.
+
+To inspect the waveform manually:
+
+```bash
+gtkwave output/pre_synth_sim/pre_synth_sim.vcd
+```
+
+The checkpoint comparison is a selected-time functional observation, not a claim of exhaustive equivalence.
+
 ## 4. Multi-corner static timing analysis
 
 OpenSTA was used to evaluate setup and hold timing under two constraint configurations:
@@ -78,7 +151,58 @@ The analysis covers the following 13 PVT corners:
 - **SS:** `ss_100C_1v40`, `ss_100C_1v60`, `ss_n40C_1v28`, `ss_n40C_1v35`, `ss_n40C_1v40`, `ss_n40C_1v44`, `ss_n40C_1v76`
 - **TT:** `tt_025C_1v80`
 
-### 4.1 Focus-corner results — `ff_n40C_1v65`
+### 4.1 Reference SDC constraints
+
+The reference timing configuration uses a 10 ns clock period.
+
+The corresponding constraint file is `constraints/reference.sdc`.
+
+```tcl
+create_clock -name clk -period 10.00 [get_pins */CLK]
+```
+
+### 4.2 Custom SDC constraints
+
+The custom timing configuration uses an 8.50 ns clock period, 0.30 ns setup uncertainty and 0.08 ns hold uncertainty.
+
+The corresponding constraint file is `constraints/custom.sdc`.
+
+```tcl
+set ff_clk_pins [get_pins */CLK]
+
+create_clock -name clk -period 8.50 $ff_clk_pins
+
+set_clock_uncertainty -setup 0.30 [get_clocks clk]
+set_clock_uncertainty -hold 0.08 [get_clocks clk]
+```
+
+### 4.3 Multi-corner OpenSTA analysis
+
+The timing analysis was performed for all 13 PVT corners under both reference and custom constraints.
+
+The general OpenSTA command sequence for loading the design and performing timing analysis is:
+
+```tcl
+read_liberty <corner_liberty_file>
+read_verilog <synthesized_netlist>
+link_design vsdbabysoc
+
+read_sdc <constraint_file>
+
+report_checks -path_delay max
+report_checks -path_delay min
+
+report_worst_slack -max
+report_worst_slack -min
+```
+
+The library and netlist paths must correspond to the synthesis and PVT-corner environment used for the original run.
+
+The reference and custom constraint runs were performed separately for each corner. Their recorded results are summarized in `results/corner_summary.csv`.
+
+**Important clock-model detail:** The top-level `vsdbabysoc` design does not expose the PLL-generated `CLK` as a top-level input port. In the recorded OpenSTA setup, the PLL output clock did not propagate to the sequential clock pins. The working register-to-register timing setup therefore created clocks directly on the flip-flop clock pins, as shown in the custom constraint snippet above.
+
+### 4.4 Focus-corner results — `ff_n40C_1v65`
 
 | Metric | Reference | Custom |
 |---|---:|---:|
@@ -87,7 +211,7 @@ The analysis covers the following 13 PVT corners:
 
 The focus corner retains positive setup and hold slack under the custom constraints.
 
-### 4.2 Multi-corner WNS results
+### 4.5 Multi-corner WNS results
 
 All values are in nanoseconds. Negative setup WNS indicates a setup violation.
 
@@ -294,6 +418,8 @@ python3 scripts/generate_graphs.py
 ```
 
 Requirements: Python 3 and Matplotlib.
+
+The script reads `results/corner_summary.csv` and generates the six timing graphs in the `graphs/` directory.
 
 ## 14. Conclusion
 
