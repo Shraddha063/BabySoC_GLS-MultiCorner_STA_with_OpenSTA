@@ -421,8 +421,6 @@ Requirements: Python 3 and Matplotlib.
 
 The script reads `results/corner_summary.csv` and generates the six timing graphs in the `graphs/` directory.
 
-## 14. Conclusion
+## 14. Prediction vs. Result — Final Conclusion
 
-The recorded RTL and post-synthesis GLS values agree for the selected checkpoint signals. The 13-corner STA results show that the custom 8.50 ns constraint is met at the focus corner, while setup violations occur at several other PVT corners. All recorded custom hold slack values are positive. The critical-path observations show the significant impact of slow PVT corners and high-fanout logic on setup timing.
-
-All conclusions remain subject to the clock-model limitation described in Section 11.
+The initial timing predictions were based on the expected behaviour of the selected clock period and PVT corners. The actual STA results showed that the custom 8.50 ns constraint passed at the focus corner (`ff_n40C_1v65`), with +0.52 ns setup slack, but failed at several other corners, particularly the slow corners. The difference arises because actual path delays depend on cell propagation delays, logic depth, fanout, and process-voltage-temperature variations, which cannot be fully predicted from the clock period alone. The hold checks remained positive across all 13 corners. Thus, the results demonstrate why multi-corner STA is necessary to validate timing predictions across operating conditions.
